@@ -292,17 +292,32 @@ fn cursor_meta_size(w: i32, h: i32) -> i32 {
 /// `SPA_PARAM_Meta` de PipeWire : le serveur n'attache une métadonnée à un
 /// tampon que si un client l'a explicitement demandée.
 fn push_meta_params(stream: &pw::stream::StreamRef) -> Result<()> {
-    let header = spa::pod::Object {
+    // TÉMOIN DE CONTRÔLE. `VideoCrop` est demandé uniquement pour savoir si ce
+    // mécanisme fait quoi que ce soit.
+    //
+    // Les exécutions précédentes recevaient ["Busy", "Header"] et j'en concluais
+    // que la demande de métadonnées fonctionnait, puisque Header y figurait.
+    // C'était une inférence gratuite : Busy n'avait jamais été demandé et
+    // arrivait quand même, donc PipeWire ou Mutter attache des métadonnées de
+    // son propre chef. Header pouvait très bien être dans ce lot.
+    //
+    // `Header` n'est donc plus demandé, et `VideoCrop` l'est. Lecture du
+    // résultat :
+    //   - VideoCrop présent  -> le mécanisme fonctionne, et Cursor est refusé
+    //                           spécifiquement : anomalie en amont ;
+    //   - VideoCrop absent et Header toujours présent
+    //                        -> update_params n'a aucun effet, le bug est ici.
+    let video_crop = spa::pod::Object {
         type_: spa::utils::SpaTypes::ObjectParamMeta.as_raw(),
         id: spa::param::ParamType::Meta.as_raw(),
         properties: vec![
             spa::pod::Property::new(
                 spa::sys::SPA_PARAM_META_type,
-                spa::pod::Value::Id(spa::utils::Id(spa::sys::SPA_META_Header)),
+                spa::pod::Value::Id(spa::utils::Id(spa::sys::SPA_META_VideoCrop)),
             ),
             spa::pod::Property::new(
                 spa::sys::SPA_PARAM_META_size,
-                spa::pod::Value::Int(std::mem::size_of::<spa::sys::spa_meta_header>() as i32),
+                spa::pod::Value::Int(std::mem::size_of::<spa::sys::spa_meta_region>() as i32),
             ),
         ],
     };
@@ -335,7 +350,7 @@ fn push_meta_params(stream: &pw::stream::StreamRef) -> Result<()> {
     };
 
     let mut buffers = Vec::new();
-    for obj in [header, cursor] {
+    for obj in [video_crop, cursor] {
         let bytes: Vec<u8> = spa::pod::serialize::PodSerializer::serialize(
             std::io::Cursor::new(Vec::new()),
             &spa::pod::Value::Object(obj),
@@ -602,6 +617,27 @@ fn print_verdict(r: &Report, metadata_advertised: bool) {
         "      paramètres SPA_PARAM_Meta acceptés : {}",
         if r.meta_params_pushed { "OUI" } else { "NON" }
     );
+
+    // Diagnostic du mécanisme lui-même, avant tout verdict sur le curseur.
+    // La sonde demande VideoCrop et Cursor, et ne demande PAS Header.
+    let saw = |name: &str| r.meta_types_seen.iter().any(|t| t == name);
+    println!("\n      MÉCANISME DE DEMANDE DE MÉTADONNÉES (témoin de contrôle)");
+    println!("      demandées par la sonde : [\"VideoCrop\", \"Cursor\"], PAS \"Header\"");
+    if saw("VideoCrop") {
+        println!(
+            "      -> OPÉRANT. VideoCrop a été demandé et livré. Le mécanisme fonctionne,\n\
+             \x20        donc l'absence de Cursor est un refus qui lui est propre."
+        );
+    } else if saw("Header") {
+        println!(
+            "      -> INOPÉRANT. VideoCrop demandé et absent, Header non demandé et présent.\n\
+             \x20        update_params n'a aucun effet observable : les métadonnées reçues sont\n\
+             \x20        celles que le serveur attache de lui-même. Tout verdict sur Cursor est\n\
+             \x20        donc sans valeur, et le bug est dans la sonde, pas dans la plateforme."
+        );
+    } else {
+        println!("      -> INDÉTERMINÉ. Ni VideoCrop ni Header reçus, cas non prévu.");
+    }
 
     println!("\n      QUESTION 1 — type de tampon (annexe B pt 1, SPEC.md §3.1)");
     println!("      types vus : {:?}", r.data_types);
