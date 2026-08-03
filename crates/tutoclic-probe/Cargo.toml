@@ -1,0 +1,15 @@
+[package]
+name = "tutoclic-probe"
+description = "Sonde de la Phase 0 : type de tampon PipeWire et métadonnée de curseur (SPEC.md §16)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[dependencies]
+ashpd.workspace = true
+pipewire.workspace = true
+anyhow.workspace = true
+async-std = { version = "1", features = ["attributes"] }
