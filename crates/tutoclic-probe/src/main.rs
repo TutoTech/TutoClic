@@ -51,33 +51,70 @@ struct Report {
     last_cursor: Option<(i32, i32)>,
     /// Nombre de métadonnées présentes sur la première frame.
     metas_on_first_frame: u32,
+    /// Noms des types de métadonnées réellement livrés, dans l'ordre.
+    meta_types_seen: Vec<String>,
+    /// Les paramètres `SPA_PARAM_Meta` ont-ils été acceptés par le serveur.
+    meta_params_pushed: bool,
     negotiated_size: Option<(u32, u32)>,
 }
 
-fn state_file() -> PathBuf {
-    let base = std::env::var_os("XDG_STATE_HOME")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| {
-            let mut home = PathBuf::from(std::env::var_os("HOME").unwrap_or_default());
-            home.push(".local/state");
-            home
-        });
-    base.join("tutoclic/probe-restore-token")
+/// Emplacement du jeton de restauration.
+///
+/// Échoue plutôt que de retomber sur un chemin relatif : sans `XDG_STATE_HOME`
+/// ni `HOME`, écrire dans le répertoire courant serait silencieux et surprenant.
+fn state_file() -> Result<PathBuf> {
+    let base = match std::env::var_os("XDG_STATE_HOME") {
+        Some(dir) if !dir.is_empty() => PathBuf::from(dir),
+        _ => {
+            let home = std::env::var_os("HOME").filter(|h| !h.is_empty()).context(
+                "ni XDG_STATE_HOME ni HOME ne sont définis : impossible de situer \
+                 le jeton de restauration",
+            )?;
+            PathBuf::from(home).join(".local/state")
+        }
+    };
+    Ok(base.join("tutoclic/probe-restore-token"))
 }
 
 fn read_restore_token() -> Option<String> {
-    std::fs::read_to_string(state_file())
+    std::fs::read_to_string(state_file().ok()?)
         .ok()
         .map(|s| s.trim().to_owned())
         .filter(|s| !s.is_empty())
 }
 
+/// Enregistre le jeton, lisible par son seul propriétaire.
+///
+/// SPEC.md §4.2 exige que l'application, elle, place ce jeton dans le Secret
+/// Service et jamais dans un fichier en clair. La sonde ne dépend
+/// volontairement pas de `libsecret`, donc elle écrit un fichier, mais en 0600
+/// et en le disant : un jeton de restauration rouvre une session de partage
+/// d'écran sans redemander le consentement.
 fn write_restore_token(token: &str) -> Result<()> {
-    let path = state_file();
+    use std::io::Write;
+
+    let path = state_file()?;
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
     }
-    std::fs::write(&path, token)?;
+
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    let mut file = options.open(&path)?;
+    file.write_all(token.as_bytes())?;
+
+    // `mode` ne s'applique qu'à la création : forcer aussi sur un fichier
+    // préexistant créé par une version antérieure avec un umask permissif.
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600))?;
+    }
     Ok(())
 }
 
@@ -177,6 +214,100 @@ async fn main() -> Result<()> {
     Ok(())
 }
 
+/// Taille du bloc `SPA_META_Cursor` pour un curseur de `w` par `h` pixels.
+///
+/// La structure est suivie, quand un nouveau bitmap est disponible, d'un
+/// `spa_meta_bitmap` puis des pixels. Le serveur refuse la métadonnée si la
+/// taille annoncée ne peut pas contenir ce qu'il veut y écrire, d'où la plage
+/// plutôt qu'une taille fixe.
+fn cursor_meta_size(w: i32, h: i32) -> i32 {
+    let base = std::mem::size_of::<spa::sys::spa_meta_cursor>()
+        + std::mem::size_of::<spa::sys::spa_meta_bitmap>();
+    base as i32 + w * h * 4
+}
+
+/// Déclare au serveur les métadonnées que la sonde veut recevoir.
+///
+/// À appeler quand le format vient d'être fixé. C'est le mécanisme
+/// `SPA_PARAM_Meta` de PipeWire : le serveur n'attache une métadonnée à un
+/// tampon que si un client l'a explicitement demandée.
+fn push_meta_params(stream: &pw::stream::StreamRef) -> Result<()> {
+    let header = spa::pod::Object {
+        type_: spa::utils::SpaTypes::ObjectParamMeta.as_raw(),
+        id: spa::param::ParamType::Meta.as_raw(),
+        properties: vec![
+            spa::pod::Property::new(
+                spa::sys::SPA_PARAM_META_type,
+                spa::pod::Value::Id(spa::utils::Id(spa::sys::SPA_META_Header)),
+            ),
+            spa::pod::Property::new(
+                spa::sys::SPA_PARAM_META_size,
+                spa::pod::Value::Int(std::mem::size_of::<spa::sys::spa_meta_header>() as i32),
+            ),
+        ],
+    };
+
+    let cursor = spa::pod::Object {
+        type_: spa::utils::SpaTypes::ObjectParamMeta.as_raw(),
+        id: spa::param::ParamType::Meta.as_raw(),
+        properties: vec![
+            spa::pod::Property::new(
+                spa::sys::SPA_PARAM_META_type,
+                spa::pod::Value::Id(spa::utils::Id(spa::sys::SPA_META_Cursor)),
+            ),
+            spa::pod::Property::new(
+                spa::sys::SPA_PARAM_META_size,
+                spa::pod::Value::Choice(spa::pod::ChoiceValue::Int(spa::utils::Choice(
+                    spa::utils::ChoiceFlags::empty(),
+                    spa::utils::ChoiceEnum::Range {
+                        default: cursor_meta_size(64, 64),
+                        min: cursor_meta_size(1, 1),
+                        max: cursor_meta_size(256, 256),
+                    },
+                ))),
+            ),
+        ],
+    };
+
+    let mut buffers = Vec::new();
+    for obj in [header, cursor] {
+        let bytes: Vec<u8> = spa::pod::serialize::PodSerializer::serialize(
+            std::io::Cursor::new(Vec::new()),
+            &spa::pod::Value::Object(obj),
+        )
+        .context("sérialisation d'un paramètre Meta")?
+        .0
+        .into_inner();
+        buffers.push(bytes);
+    }
+
+    let mut params: Vec<&spa::pod::Pod> = Vec::with_capacity(buffers.len());
+    for bytes in &buffers {
+        params.push(spa::pod::Pod::from_bytes(bytes).context("pod Meta invalide")?);
+    }
+
+    stream
+        .update_params(&mut params)
+        .context("update_params a refusé les paramètres Meta")?;
+    Ok(())
+}
+
+/// Nom lisible d'un type de métadonnée SPA.
+fn meta_type_name(t: u32) -> String {
+    let name = match t {
+        spa::sys::SPA_META_Header => "Header",
+        spa::sys::SPA_META_VideoCrop => "VideoCrop",
+        spa::sys::SPA_META_VideoDamage => "VideoDamage",
+        spa::sys::SPA_META_Bitmap => "Bitmap",
+        spa::sys::SPA_META_Cursor => "Cursor",
+        spa::sys::SPA_META_Control => "Control",
+        spa::sys::SPA_META_Busy => "Busy",
+        spa::sys::SPA_META_VideoTransform => "VideoTransform",
+        other => return format!("inconnu({other})"),
+    };
+    name.to_owned()
+}
+
 /// Se connecte au flux et observe les tampons et les métadonnées.
 fn observe_stream(fd: std::os::fd::OwnedFd, node_id: u32) -> Result<Report> {
     pw::init();
@@ -205,7 +336,7 @@ fn observe_stream(fd: std::os::fd::OwnedFd, node_id: u32) -> Result<Report> {
 
     let _listener = stream
         .add_local_listener_with_user_data(())
-        .param_changed(move |_stream, _data, id, param| {
+        .param_changed(move |stream, _data, id, param| {
             let Some(param) = param else { return };
             if id != spa::param::ParamType::Format.as_raw() {
                 return;
@@ -223,6 +354,21 @@ fn observe_stream(fd: std::os::fd::OwnedFd, node_id: u32) -> Result<Report> {
             if info.parse(param).is_ok() {
                 let size = info.size();
                 report_for_params.borrow_mut().negotiated_size = Some((size.width, size.height));
+            }
+
+            // Le format est fixé : c'est ICI qu'on déclare les métadonnées
+            // voulues. PipeWire n'attache que celles que le client demande, et
+            // ne signale rien s'il n'en demande aucune. Sans ce bloc,
+            // SPA_META_Cursor n'arrive jamais, quoi que le portail ait accepté
+            // pour cursor_mode.
+            //
+            // Redéclaré à CHAQUE changement de format, sans garde « une seule
+            // fois ». Un format peut être renégocié en cours de session, par
+            // exemple quand la résolution du moniteur change (SPEC.md §4.5), et
+            // les métadonnées doivent alors être redemandées.
+            match push_meta_params(stream) {
+                Ok(()) => report_for_params.borrow_mut().meta_params_pushed = true,
+                Err(e) => eprintln!("      échec de la demande de métadonnées : {e:#}"),
             }
         })
         .process(move |stream, _data| {
@@ -242,6 +388,20 @@ fn observe_stream(fd: std::os::fd::OwnedFd, node_id: u32) -> Result<Report> {
                     r.frames += 1;
                     if r.frames == 1 {
                         r.metas_on_first_frame = (*spa_buffer).n_metas;
+                    }
+
+                    // Quelles métadonnées le serveur a-t-il réellement
+                    // attachées. Sans cette liste, un « 0 sur 30 » ne dit pas
+                    // si la métadonnée n'a pas été demandée ou pas honorée.
+                    let n_metas = (*spa_buffer).n_metas as usize;
+                    if n_metas > 0 && !(*spa_buffer).metas.is_null() {
+                        let metas = std::slice::from_raw_parts((*spa_buffer).metas, n_metas);
+                        for m in metas {
+                            let label = meta_type_name(m.type_);
+                            if !r.meta_types_seen.contains(&label) {
+                                r.meta_types_seen.push(label);
+                            }
+                        }
                     }
 
                     // Question 1 : le type de tampon.
@@ -342,6 +502,8 @@ fn observe_stream(fd: std::os::fd::OwnedFd, node_id: u32) -> Result<Report> {
         first_cursor: observed.first_cursor,
         last_cursor: observed.last_cursor,
         metas_on_first_frame: observed.metas_on_first_frame,
+        meta_types_seen: observed.meta_types_seen.clone(),
+        meta_params_pushed: observed.meta_params_pushed,
         negotiated_size: observed.negotiated_size,
     })
 }
@@ -363,8 +525,12 @@ fn print_verdict(r: &Report) {
         println!("      format négocié : {w}x{h}");
     }
     println!(
-        "      métadonnées sur la 1re frame : {}",
-        r.metas_on_first_frame
+        "      métadonnées sur la 1re frame : {} {:?}",
+        r.metas_on_first_frame, r.meta_types_seen
+    );
+    println!(
+        "      paramètres SPA_PARAM_Meta acceptés : {}",
+        if r.meta_params_pushed { "OUI" } else { "NON" }
     );
 
     println!("\n      QUESTION 1 — type de tampon (annexe B pt 1, SPEC.md §3.1)");
@@ -418,9 +584,15 @@ fn print_verdict(r: &Report) {
                 );
             }
         }
+        _ if !r.meta_params_pushed => println!(
+            "      -> INDÉTERMINÉ. La sonde n'a pas réussi à demander SPA_META_Cursor, donc\n\
+             \x20        son absence ne dit rien de la plateforme. Corriger la sonde d'abord."
+        ),
         _ => println!(
-            "      -> AUCUNE MÉTADONNÉE DE CURSEUR. Le mode automatique perd le repère de\n\
-             \x20        clic. Renégocier le périmètre avant d'aller plus loin (SPEC.md §16)."
+            "      -> AUCUNE MÉTADONNÉE DE CURSEUR alors qu'elle a été demandée et que le\n\
+             \x20        portail avait accepté cursor_mode = metadata. C'est un vrai refus de\n\
+             \x20        la plateforme : le mode automatique perd le repère de clic.\n\
+             \x20        Renégocier le périmètre avant d'aller plus loin (SPEC.md §16)."
         ),
     }
 
