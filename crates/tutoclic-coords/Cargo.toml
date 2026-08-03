@@ -1,0 +1,16 @@
+[package]
+name = "tutoclic-coords"
+description = "Conversion de coordonnées entre les quatre repères de TutoClic (SPEC.md §4.5)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+# Aucune dépendance système, volontairement. Ce crate doit se compiler et se
+# tester sur n'importe quelle machine, sans bureau, sans GTK, sans PipeWire.
+[dependencies]
+
+[dev-dependencies]
+proptest.workspace = true

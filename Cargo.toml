@@ -1,0 +1,29 @@
+[workspace]
+resolver = "2"
+members = ["crates/tutoclic-coords"]
+
+[workspace.package]
+version = "0.0.1"
+edition = "2021"
+rust-version = "1.80"
+license = "GPL-3.0-or-later"
+repository = "https://github.com/TutoTech/TutoClic"
+authors = ["TutoTech"]
+
+# Le workspace sépare volontairement ce qui a des dépendances système de ce qui
+# n'en a pas (SPEC.md §16, propriété de la Phase 1a) :
+#
+#   tutoclic-coords  logique pure, zéro dépendance système, testable partout
+#                    y compris en CI sans bureau ni GTK ni PipeWire.
+#   tutoclic-probe   sonde de la Phase 0, exige libpipewire et une session
+#                    Wayland pour produire un résultat utile.
+#
+# `cargo test -p tutoclic-coords` doit passer sur n'importe quelle machine.
+
+[workspace.dependencies]
+# ashpd sans ses fonctionnalités par défaut : elles tirent GTK pour la
+# recherche d'identifiant de fenêtre parente, dont la sonde n'a pas besoin.
+ashpd = { version = "0.9", default-features = false, features = ["async-std"] }
+pipewire = "0.8"
+anyhow = "1"
+proptest = "1"
