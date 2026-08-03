@@ -706,17 +706,14 @@ fn print_verdict(r: &Report, metadata_advertised: bool) {
              \x20        3. le helper libinput de §17, avec tout ce qu'il coûte."
         ),
         _ => println!(
-            "      -> ANNONCÉ MAIS NON LIVRÉ pendant cette fenêtre d'observation.\n\
-             \x20        AVANT de conclure, réponds à une question : le pointeur était-il\n\
-             \x20        réellement SUR la zone capturée pendant les {} secondes ?\n\
-             \x20        Mutter n'a rien à rapporter si le curseur est sur un autre écran,\n\
-             \x20        et la zone capturée n'est pas forcément celle de ton terminal.\n\
-             \x20        - non, ou tu n'en es pas sûr : relance en amenant le pointeur\n\
-             \x20          sur la zone dont la géométrie est affichée plus haut ;\n\
-             \x20        - oui, pointeur bien dessus, et toujours 0 : alors c'est une\n\
-             \x20          anomalie du compositeur ou du portail, à remonter en amont\n\
-             \x20          avant de renoncer au repère de clic.",
-            OBSERVE_WINDOW.as_secs()
+            "      -> ANNONCÉ MAIS NON LIVRÉ. Résultat déjà établi le 2026-08-03 par témoin\n\
+             \x20        de contrôle : GNOME annonce le mode et Mutter n'attache jamais la\n\
+             \x20        métadonnée. Voir docs/phase0-results.md exécution 6.\n\
+             \x20        Ce n'est donc pas une surprise, et §4.3.3 point 6 place désormais le\n\
+             \x20        repère par heuristique sur la boîte de changement.\n\
+             \x20        Si cette ligne devient positive un jour, c'est qu'une version de\n\
+             \x20        GNOME a corrigé la lacune : la position exacte peut alors remplacer\n\
+             \x20        l'heuristique sans autre changement."
         ),
     }
 

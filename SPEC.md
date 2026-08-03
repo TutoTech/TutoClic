@@ -39,20 +39,41 @@ ne délivrent rien.
 
 ### 0.3 L'ouverture qui rend le produit possible
 
-Le portail ScreenCast accepte `cursor_mode = metadata`. Dans ce mode le curseur n'est pas
-composité dans le flux : il arrive en métadonnée PipeWire `SPA_META_Cursor`, obligatoire
-dans ce mode, contenant **la position exacte du pointeur pour chaque frame**. Aucun
-privilège supplémentaire, une seule autorisation utilisateur.
+L'instant de l'appui bouton n'est pas ce qu'on veut pour un tutoriel : on veut la frame où
+l'interface **a répondu**. La détection de changement de frame, calculable gratuitement sur
+un flux déjà reçu, est donc un meilleur signal que le clic lui-même, et elle résout au
+passage tout le problème de délai post-clic que la v1 traitait en §4.4 par des
+temporisations empiriques.
 
-Il ne manque donc que l'instant de l'appui bouton. Or pour un tutoriel, cet instant n'est
-pas ce qu'on veut : on veut la frame où l'interface **a répondu**. La détection de
-changement de frame, calculable gratuitement sur un flux déjà reçu, est un meilleur signal
-que le clic lui-même, et elle résout au passage tout le problème de délai post-clic
-que la v1 traitait en §4.4 par des temporisations empiriques.
+**Différence de frames = capture automatique réelle, sans extension, sans helper
+privilégié, sans keylogger.** C'est la contrainte Wayland retournée en avantage de
+conception, et c'est le cœur technique de TutoClic.
 
-**Position du curseur + différence de frames = capture automatique réelle, sans extension,
-sans helper privilégié, sans keylogger.** C'est la contrainte Wayland retournée en avantage
-de conception, et c'est le cœur technique de TutoClic.
+#### La moitié de cette thèse qui est tombée à la mesure
+
+La rédaction initiale ajoutait une seconde moitié : `cursor_mode = metadata` du portail
+ScreenCast devait livrer la position exacte du pointeur pour chaque frame, en métadonnée
+PipeWire `SPA_META_Cursor`, sans privilège.
+
+**Mesuré le 2026-08-03 sur la machine de référence : ça ne fonctionne pas.**
+`xdg-desktop-portal-gnome` annonce bien le mode `Metadata` dans `AvailableCursorModes`, et
+Mutter n'attache jamais `SPA_META_Cursor`. Démontré par témoin de contrôle : dans la même
+liste de paramètres, au même instant, `VideoCrop` demandé est livré et `Cursor` demandé ne
+l'est pas. 1326 frames observées, pointeur sur la zone capturée. Détail complet dans
+`docs/phase0-results.md`, exécution 6.
+
+Ce que cela change, et ce que cela ne change pas :
+
+- **le déclencheur survit intact.** Décider QUAND capturer ne dépend pas du curseur, et
+  repose sur des tampons `MemFd` dont la disponibilité est confirmée. C'était la moitié
+  difficile ;
+- **le repère de clic n'est plus calculable exactement.** Décider OÙ poser le badge
+  numéroté passe désormais par l'heuristique de §4.3.3 point 6.
+
+Le mode automatique reste donc constructible. C'est la précision du repère qui se dégrade,
+pas la capture automatique. La sonde continue de tester `Metadata` à chaque exécution, pour
+qu'une version future de GNOME qui corrigerait la lacune soit détectée sans rien changer au
+code.
 
 ### 0.4 Corrections issues de la revue d'architecture
 
@@ -450,8 +471,14 @@ Avant de démarrer, l'utilisateur choisit :
 - **Source** : écran entier, moniteur précis, ou fenêtre, selon ce que le portail
   propose. La sélection réelle est faite par le dialogue du portail, pas par TutoClic.
 - **Mode** : manuel, automatique, ou minuterie.
-- **Curseur** : `metadata` (recommandé, repère de clic reconstitué avec un style
-  cohérent), `embedded` (curseur système visible dans l'image), ou `hidden`.
+- **Curseur** : `hidden` (défaut, images propres, repère de clic placé par l'heuristique
+  de §4.3.3 point 6) ou `embedded` (curseur système composité dans l'image par le
+  compositeur). Le mode `metadata` est demandé en premier et retombe automatiquement sur
+  `hidden` : il est annoncé par GNOME mais jamais honoré (§0.3).
+
+  `hidden` est le défaut parce qu'un curseur composité est **cuit dans les pixels de
+  l'original**, ce qui contredit le modèle non destructif de §7.2. `embedded` reste un
+  choix par session, jamais imposé.
 - **Régions et applications exclues** (§4.7).
 - **Sensibilité de détection** en mode automatique (§4.4), trois presets plus un mode
   expert.
@@ -462,8 +489,11 @@ Avant de démarrer, l'utilisateur choisit :
 Une session de capture ouvre **un seul** flux PipeWire et le garde jusqu'à l'arrêt.
 
 1. `ScreenCast.CreateSession`.
-2. `SelectSources` avec `cursor_mode = metadata`, `multiple = false`,
-   `persist_mode = ExplicitlyRevoked`.
+2. `SelectSources` avec `multiple = false`, `persist_mode = ExplicitlyRevoked`, et le
+   `cursor_mode` choisi en §4.1. L'application demande `Metadata` d'abord, vérifie sur la
+   première frame si `SPA_META_Cursor` arrive réellement, et bascule silencieusement sur le
+   mode retenu par l'utilisateur sinon. Ne jamais se fier à `AvailableCursorModes` seul :
+   GNOME y annonce `Metadata` sans le livrer (§0.3).
 3. `Start` : l'utilisateur voit le dialogue du portail et choisit sa source. C'est le
    seul moment où il est sollicité.
 4. Le `restore_token` retourné est enregistré dans le Secret Service, jamais dans le
@@ -555,9 +585,16 @@ Boucle, exécutée sur le thread de traitement, jamais sur le thread UI :
 5. Quand deux vignettes consécutives séparées d'au moins 120 ms ne diffèrent plus au-delà
    du seuil de repos, l'écran est considéré stable : **c'est cette frame-là qui devient
    l'étape**, en pleine résolution.
-6. La position du curseur retenue est celle de la **première** frame candidate, avant que
-   l'interface ne bouge, parce que c'est là que le pointeur était quand l'action a eu
-   lieu.
+6. **Le repère de clic est placé par heuristique**, la position réelle du pointeur n'étant
+   pas obtenable (§0.3). Règle : le coin haut-gauche de la boîte englobante de la zone
+   modifiée de la **première** frame candidate, parce qu'un menu, une liste déroulante ou
+   un dialogue s'ouvre vers le bas à droite du point cliqué. Si la boîte couvre plus de
+   40 % de l'image, le changement est trop global pour dire quoi que ce soit du point
+   cliqué : aucun repère n'est placé, et l'étape est marquée comme ayant besoin d'un
+   placement manuel plutôt que de recevoir un badge faux.
+
+   Si une version future de GNOME livre `SPA_META_Cursor`, la position exacte remplace
+   l'heuristique sans autre changement.
 7. La boîte englobante de la zone modifiée est enregistrée dans les métadonnées d'étape :
    elle sert à proposer automatiquement un recadrage, à placer un rectangle de mise en
    évidence, et à alimenter les fonctions IA (§10).
@@ -650,7 +687,8 @@ Enregistrées quand disponibles, et **chacune désactivable individuellement** :
 | horodatage | activé | horloge locale |
 | géométrie du moniteur, facteur d'échelle | activé | portail / Mutter |
 | région capturée | activé | flux |
-| position du curseur | activé | `SPA_META_Cursor` |
+| boîte de la zone modifiée, origine du repère | activé | moteur de détection |
+| position exacte du curseur | **indisponible** | `SPA_META_Cursor`, annoncé par GNOME mais jamais livré (§0.3) |
 | boîte de la zone modifiée | activé | moteur de détection |
 | provenance du déclencheur | activé | interne |
 | délais appliqués | activé | interne |
@@ -825,7 +863,7 @@ Flèche, ligne, rectangle, ellipse, texte, badge numéroté à numérotation aut
 surbrillance, recadrage, loupe, flou, pixelisation, **occultation opaque**, et
 **caviardage définitif**.
 
-Le badge numéroté se place automatiquement à la position du curseur enregistrée
+Le badge numéroté se place automatiquement selon l'heuristique de §4.3.3 point 6
 (§4.3.3, point 6) quand elle existe, et se déplace ensuite librement.
 
 ### 7.2 Modèle non destructif
@@ -1436,7 +1474,11 @@ Le PoC est accepté si, et seulement si :
 1. l'utilisateur sélectionne une source via le dialogue du portail ;
 2. le flux PipeWire est reçu et lisible **par le chemin préféré de §3.1** (tampons CPU),
    ou, à défaut, par le repli GStreamer, la décision étant documentée dans un ADR ;
-3. `cursor_mode = metadata` est accepté et `SPA_META_Cursor` fournit une position par
+3. ~~`cursor_mode = metadata` fournit une position par frame.~~ **MESURÉ NÉGATIF, porte
+   levée** : GNOME annonce le mode et ne livre jamais la métadonnée (§0.3). Le critère
+   devient : le repère heuristique de §4.3.3 point 6 tombe dans l'élément actionné sur un
+   scénario d'ouverture de menu, de dialogue et de changement d'onglet. Critère historique,
+   conservé pour mémoire : `SPA_META_Cursor` fournissait une position par
    frame. Critère de précision : après conversion vers le repère de l'image, l'écart avec
    le pointeur réel est mesuré, documenté, et **inférieur à 24 px logiques**, soit la
    taille minimale d'une cible cliquable au sens du GNOME HIG. Un écart plus grand
@@ -1743,7 +1785,10 @@ acquis. Les mesures sont consignées dans `docs/phase0-results.md`.
 2. Disponibilité de `org.gnome.Shell.Introspect.GetWindows` pour une application non
    sandboxée sur GNOME 46 et 48, puis sous Flatpak. Impact si absent : nul sur les
    fonctions principales, les métadonnées concernées étant désactivées par défaut.
-3. Comportement exact de `SPA_META_Cursor` sur `xdg-desktop-portal-gnome` des versions
+3. ~~Comportement exact de `SPA_META_Cursor`.~~ **TRANCHÉ NÉGATIVEMENT le 2026-08-03** :
+   annoncé dans `AvailableCursorModes`, jamais attaché aux tampons. Témoin de contrôle et
+   détail dans `docs/phase0-results.md` exécution 6, rapport amont dans
+   `docs/upstream-mutter-cursor-meta.md`. Question historique : comportement sur les versions
    cibles, en session Wayland **et** en session X11 : fréquence de mise à jour, présence
    sur chaque frame, précision.
 4. Seuils réels de détection de changement sur du contenu d'interface GNOME. Les valeurs
