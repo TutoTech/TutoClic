@@ -14,7 +14,7 @@ franchie.
 | # | Question | État | Réponse |
 |---|---|---|---|
 | 1 | type de tampon PipeWire négociable | **TRANCHÉE** | `MemFd`, lisible par le CPU. **GStreamer reste hors des dépendances.** |
-| 3 | `SPA_META_Cursor` présent | **OUVERTE** | trois causes écartées. Reste à écarter le protocole de test lui-même : voir exécution 5. |
+| 3 | `SPA_META_Cursor` présent | **TRANCHÉE, NÉGATIVEMENT** | annoncé par le portail, jamais livré par Mutter. Démontré par témoin de contrôle. |
 | 2, 4, 5, 6, 7, 8 | — | ouvertes | pas encore mesurées |
 
 Portes de §15.2 franchies au niveau du portail :
@@ -212,3 +212,78 @@ faudra renégocier le périmètre avant d'écrire l'application, et les options
 seraient : accepter des étapes sans repère de clic, déduire la position du
 pointeur de la boîte englobante du changement de frame, ou remonter d'un cran
 vers le helper libinput de §17 avec tout ce que ça coûte.
+
+---
+
+## Exécution 6 — 2026-08-03, `pc-fixe`, avec témoin de contrôle. CONCLUANTE.
+
+```
+      modes de curseur ANNONCÉS par le portail : ["Hidden", "Embedded", "Metadata"]
+      flux : 1920x1080 à la position logique (0, 228)   <- écran du terminal
+      frames observées : 1326
+      métadonnées sur la 1re frame : 2 ["Busy", "VideoCrop"]
+      demandées par la sonde : ["VideoCrop", "Cursor"], PAS "Header"
+      -> OPÉRANT
+      frames portant la métadonnée : 0 sur 1326
+```
+
+### Le raisonnement, cette fois complet
+
+| Fait mesuré | Ce qu'il élimine |
+|---|---|
+| Le portail annonce `Metadata` dans `AvailableCursorModes` | « ce bureau n'implémente pas le mode » |
+| `Header`, non demandé cette fois, a **disparu** des métadonnées reçues | « `Header` arrivait tout seul, donc la sonde ne prouvait rien » |
+| `VideoCrop`, demandé, a **apparu** | « `update_params` n'a aucun effet » |
+| Taille demandée en `Int` fixe comme `VideoCrop`, qui passe | « le paramètre `Cursor` est malformé » |
+| 1326 frames sur l'écran où se trouve le terminal | « le pointeur n'était pas sur la zone capturée » |
+| `Cursor` absent sur les 1326 frames | — |
+
+Le témoin de contrôle est ce qui rend cette exécution concluante et les cinq
+précédentes non concluantes. `VideoCrop` a été demandé et livré dans la même
+liste de paramètres, par le même code, au même instant que `Cursor`. La seule
+variable qui diffère entre le paramètre honoré et le paramètre ignoré est le type
+de métadonnée.
+
+### Conclusion
+
+**`xdg-desktop-portal-gnome` annonce le mode `Metadata` et Mutter ne livre jamais
+`SPA_META_Cursor`.** Sur cette version, sur cette machine, la position du curseur
+n'est pas obtenable par ce chemin.
+
+Aucune explication instrumentale ne subsiste. C'est une lacune en amont, et
+§0.3 de SPEC.md perd la moitié de son fondement.
+
+### Ce que la thèse de §0.3 perd, et ce qu'elle garde
+
+Elle avait deux moitiés. Une seule tombe.
+
+- **Le déclencheur survit intact.** La détection de changement de frame, qui
+  décide QUAND capturer, ne dépend pas du curseur. C'était la moitié difficile,
+  et elle repose sur des frames `MemFd` dont on a confirmé la disponibilité.
+- **Le repère de clic tombe.** On ne sait plus OÙ placer le badge numéroté par
+  le calcul.
+
+Le mode automatique reste donc constructible. C'est la précision du repère qui
+se dégrade, pas la capture automatique elle-même.
+
+### Contournements, à trancher
+
+1. **`cursor_mode = Embedded`.** Le curseur est composité dans l'image. La
+   position n'est plus connue du programme, mais elle est visible du lecteur du
+   tutoriel, ce qui est déjà ce que font la plupart des guides écrits à la main.
+   Coût : changer une constante.
+2. **Centre ou coin de la boîte de changement.** Le moteur de §4.3.3 la calcule
+   déjà pour déclencher la capture. Un menu ou un dialogue s'ouvre vers le bas à
+   droite du point cliqué, donc son coin haut-gauche approche le clic. Coût nul,
+   la donnée existe.
+3. **Les deux.** Curseur composité pour la vérité visuelle, boîte de changement
+   pour placer automatiquement le badge, et l'utilisateur le déplace quand
+   l'heuristique se trompe.
+4. **Helper libinput de §17.** Parité complète, au prix du privilège, de
+   l'impossibilité en Flatpak et d'une contradiction avec §2.2 et §2.3.
+
+### À faire en amont
+
+Signaler la lacune à Mutter, avec cette sonde comme cas de reproduction minimal :
+le portail annonce `Metadata`, le mécanisme `SPA_PARAM_Meta` est démontré opérant
+par un témoin, et `SPA_META_Cursor` n'est jamais attaché.
