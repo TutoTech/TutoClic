@@ -42,7 +42,9 @@ extension, sans helper privilégié, sans keylogger. Détail complet en
 
 ## Construire et tester
 
-Chaîne d'outils : Rust stable 1.80 ou plus.
+Chaîne d'outils : Rust stable 1.86 ou plus. Ce plancher vient de l'arbre de
+dépendances (`ashpd` tire `icu_*` qui exige 1.86), pas du code de TutoClic : le
+code de `tutoclic-coords` compile dès 1.80.
 
 ```bash
 cargo test -p tutoclic-coords
@@ -74,9 +76,12 @@ Elle ne capture rien, n'écrit aucune image, et ne conserve que le jeton de
 restauration du portail. Résultats mesurés dans
 [docs/phase0-results.md](docs/phase0-results.md).
 
-**La Phase 0 n'est pas franchie.** La seule exécution à ce jour a eu lieu en
-session X11, alors que la plateforme de référence est Wayland. Les deux
-questions restent ouvertes.
+**La Phase 0 n'est pas franchie.** La question du type de tampon est tranchée :
+`MemFd` sur une vraie session Wayland, donc GStreamer reste hors des
+dépendances. La question de la métadonnée de curseur est en revanche **rouverte**
+et c'est celle qui décide du produit : la première sonde ne demandait pas
+`SPA_META_Cursor`, donc son absence ne prouvait rien. La sonde corrigée n'a pas
+encore été exécutée.
 
 ## Licence
 

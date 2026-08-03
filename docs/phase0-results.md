@@ -9,32 +9,43 @@ franchie.
 
 ---
 
-## Exécution 1 — 2026-08-03, session X11, non concluante pour la Phase 0
+## État des questions de l'annexe B
 
-**Environnement**
+| # | Question | État | Réponse |
+|---|---|---|---|
+| 1 | type de tampon PipeWire négociable | **TRANCHÉE** | `MemFd`, lisible par le CPU. **GStreamer reste hors des dépendances.** |
+| 3 | `SPA_META_Cursor` présent | **ROUVERTE** | la sonde ne demandait pas la métadonnée. Mesure invalide, à refaire. |
+| 2, 4, 5, 6, 7, 8 | — | ouvertes | pas encore mesurées |
 
-| | |
-|---|---|
-| `XDG_SESSION_TYPE` | `x11` |
-| Portails présents | `gnome.portal`, `gtk.portal`, `gnome-keyring.portal` |
-| GTK4 | 4.14.5 |
-| libadwaita | 1.5.0 |
-| libpipewire | 1.0.5 |
-| Rust | 1.97.1 |
+---
 
-**Résultat brut**
+## Exécution 1 — 2026-08-03, environnement de développement
+
+À ignorer. `XDG_SESSION_TYPE` a rapporté `x11` puis `wayland` au cours de la même
+séance, et le portail a fini par refuser `CreateSession`. Environnement non
+fiable, aucune conclusion n'en est tirée.
+
+---
+
+## Exécution 2 — 2026-08-03, `pc-fixe`, session Wayland
+
+**Environnement** : Ubuntu, GNOME, `XDG_SESSION_TYPE=wayland`, moniteur capturé
+2560x1440 à la position logique (1920, 0), donc second écran d'une configuration
+multi-moniteurs.
+
+**Résultat brut**, deux lancements consécutifs, sorties identiques :
 
 ```
-[1/3] Portail ScreenCast — jeton de restauration : absent, premier passage
+[1/3] Portail ScreenCast — jeton de restauration : présent, on tente la restauration
       CursorMode::Metadata accepté par le portail : OUI
       jeton de restauration reçu et enregistré
-      flux : node id 98, taille Some((1920, 1080)), position Some((0, 98))
+      flux : node id 111, taille Some((2560, 1440)), position Some((1920, 0))
 
 [2/3] Flux PipeWire — observation de 30 frames au plus
 
 [3/3] Verdict
       frames observées : 30
-      format négocié : 1920x1080
+      format négocié : 2560x1440
       métadonnées sur la 1re frame : 1
 
       QUESTION 1 — type de tampon
@@ -43,61 +54,90 @@ franchie.
 
       QUESTION 2 — SPA_META_Cursor
       frames portant la métadonnée : 0 sur 30
-      -> AUCUNE MÉTADONNÉE DE CURSEUR
 ```
 
-**Ce que ça établit**
+### Question 1 : tranchée
 
-La chaîne complète fonctionne de bout en bout : portail joignable, session
-créée, `CursorMode::Metadata` accepté sans erreur, jeton de restauration
-délivré, flux PipeWire connecté au node du portail, format négocié, et
-30 frames livrées et inspectées. Le code de la sonde est donc juste, et
-`ashpd` plus `pipewire-rs` suffisent à parler au portail sans GStreamer.
+**`MemFd`, sur une vraie session Wayland, en 2560x1440.** Les tampons sont
+lisibles directement par le CPU. Le chemin préféré de SPEC.md §3.1 est
+disponible :
 
-**Ce que ça n'établit pas, et c'est l'essentiel**
+- **GStreamer n'entre pas dans les dépendances.** Le repli documenté en §3.1
+  point 2 n'a pas à être activé.
+- `ashpd` plus `pipewire-rs` suffisent à consommer le flux.
+- La liste de dépendances de §13.1 tient telle quelle.
 
-Cette exécution a eu lieu sur une **session X11**, alors que la plateforme de
-référence est Wayland (SPEC.md §1.3). Aucune des deux questions de l'annexe B
-n'est donc tranchée :
+C'était le premier point de la Phase 0 et celui qui changeait la liste des
+dépendances. Il est réglé.
 
-- **Tampon `MemFd`** : encourageant, mais le backend X11 du portail passe par un
-  chemin différent de celui de Mutter en Wayland. Sur une vraie session Wayland
-  avec pilote NVIDIA propriétaire, le DMA-BUF est le résultat le plus probable.
-  Annexe B point 1 **reste ouvert**.
-- **`SPA_META_Cursor` absent sur les 30 frames** alors que le portail a accepté
-  `CursorMode::Metadata` : c'est exactement le scénario que l'annexe B point 3
-  redoutait, mais le mesurer sur X11 ne conclut rien pour Wayland. Le compteur
-  de métadonnées valait 1 sur la première frame, donc une métadonnée est bien
-  livrée, vraisemblablement `SPA_META_Header`. Annexe B point 3 **reste ouvert**.
-- Aucun dialogue de consentement n'est apparu. Cet environnement approuve donc
-  automatiquement, ce qui veut dire que le critère de consentement de
-  §15.2 point 5 **n'a pas été testé**.
-- `position` vaut `Some((0, 98))`, avec une ordonnée égale au numéro de node.
-  À revérifier sur Wayland avant d'en tirer quoi que ce soit.
+### Question 2 : mesure invalide, c'était un bug de la sonde
 
-**Verdict** : la sonde est validée, la Phase 0 ne l'est pas.
+Le verdict « aucune métadonnée de curseur » n'était **pas** un refus de la
+plateforme. La sonde ne demandait jamais la métadonnée.
+
+PipeWire n'attache à un tampon que les métadonnées qu'un client a explicitement
+réclamées, via des paramètres `SPA_PARAM_Meta` poussés avec `update_params` une
+fois le format fixé. La première version de la sonde n'envoyait qu'un paramètre
+`EnumFormat`. Le serveur n'avait donc aucune raison d'attacher `SPA_META_Cursor`,
+et il ne signale pas l'omission.
+
+Le compteur « métadonnées sur la 1re frame : 1 » le confirmait déjà, sans que
+ce soit lisible : une métadonnée était bien livrée, vraisemblablement
+`SPA_META_Header`, mais pas le curseur. La sonde nomme désormais les types
+livrés, pour qu'un « 0 sur 30 » ne soit plus ambigu.
+
+Ce que ça veut dire : **`cursor_mode = metadata` n'est ni confirmé ni infirmé.**
+Le portail l'a accepté sans erreur, ce qui est de bon augure, mais le seul test
+qui compte reste à faire.
+
+### Ce qui n'a pas été testé
+
+- **Le consentement.** Les deux lancements ont réutilisé un jeton de
+  restauration, donc le dialogue du portail n'est apparu à aucun des deux, et
+  §15.2 point 5 (« rien n'est capturé avant consentement ») n'est pas vérifié.
+  À tester en supprimant `~/.local/state/tutoclic/probe-restore-token`.
+- **Le pilote NVIDIA propriétaire.** Le résultat `MemFd` peut dépendre du pilote.
+  Confirmer que la machine de référence tournait bien sur le pilote propriétaire
+  au moment de la mesure.
 
 ---
 
-## Exécution 2 — à faire sur Ubuntu 24.04 GNOME Wayland
+## Exécution 3 — à faire, sonde corrigée
 
-C'est celle qui compte. Sur la machine de référence, en session Wayland :
+La sonde demande maintenant `SPA_META_Header` et `SPA_META_Cursor` avant de lire
+les tampons, et affiche les types de métadonnées réellement livrés plus le
+résultat de `update_params`.
+
+**Attention : ce correctif n'a pas pu être exécuté.** L'environnement de
+développement a cessé de fournir un portail fonctionnel. Il compile, passe
+clippy en `-D warnings`, et le mécanisme employé est celui documenté par
+PipeWire, mais il n'a jamais tourné.
 
 ```bash
+git pull
+rm -f ~/.local/state/tutoclic/probe-restore-token   # pour tester aussi le consentement
 cargo run -p tutoclic-probe
 ```
 
-Bouger la souris pendant l'exécution, pour que la position du curseur change
-et que l'on distingue « métadonnée présente mais figée » de « métadonnée
-présente et vivante ».
+Bouger la souris pendant l'exécution, pour distinguer « métadonnée présente mais
+figée » de « métadonnée présente et vivante ».
 
-Puis relancer une seconde fois sans rien changer : le dialogue de consentement
-ne doit plus apparaître, ce qui vérifie §15.2 point 4.
+À lire dans la sortie :
 
-À reporter ici, puis dans l'annexe B de SPEC.md :
+- [ ] `paramètres SPA_PARAM_Meta acceptés : OUI` — sinon le correctif est mauvais
+      et rien d'autre ne compte ;
+- [ ] la liste des types de métadonnées contient-elle `Cursor` ;
+- [ ] `frames portant la métadonnée` sur 30 ;
+- [ ] la position change-t-elle quand la souris bouge ;
+- [ ] un dialogue de consentement est-il apparu au premier lancement.
 
-- [ ] type de tampon négocié sur Wayland (annexe B pt 1) ;
-- [ ] `SPA_META_Cursor` présent, et sur combien de frames (annexe B pt 3) ;
-- [ ] la position suit-elle réellement le pointeur ;
-- [ ] le second lancement se passe-t-il sans dialogue ;
-- [ ] comportement avec le pilote NVIDIA propriétaire.
+Puis relancer une seconde fois : plus aucun dialogue (§15.2 point 4).
+
+### Si `Cursor` n'apparaît toujours pas
+
+Alors c'est un vrai refus de la plateforme, et §0.3 de SPEC.md perd son
+fondement. Le mode automatique produirait des étapes sans repère de clic. Il
+faudra renégocier le périmètre avant d'écrire l'application, et les options
+seraient : accepter des étapes sans repère de clic, déduire la position du
+pointeur de la boîte englobante du changement de frame, ou remonter d'un cran
+vers le helper libinput de §17 avec tout ce que ça coûte.
