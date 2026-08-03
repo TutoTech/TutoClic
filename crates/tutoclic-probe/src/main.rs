@@ -32,11 +32,16 @@ use ashpd::WindowIdentifier;
 use pipewire as pw;
 use pw::spa;
 
-/// Nombre de frames observées avant de conclure.
-const FRAMES_TO_OBSERVE: u32 = 30;
+/// Durée d'observation du flux.
+///
+/// Une fenêtre en temps, et non en nombre de frames. La version précédente
+/// s'arrêtait au bout de 30 frames, soit environ une seconde : elle demandait à
+/// l'utilisateur de bouger la souris sans lui laisser le temps de le faire, ce
+/// qui rendait l'absence de métadonnée de curseur inexploitable.
+const OBSERVE_WINDOW: Duration = Duration::from_secs(15);
 
-/// Garde-fou : si le flux ne démarre pas, on ne bloque pas indéfiniment.
-const TIMEOUT: Duration = Duration::from_secs(20);
+/// Assez de frames porteuses pour conclure et sortir plus tôt.
+const CURSOR_FRAMES_ENOUGH: u32 = 5;
 
 /// Ce que la sonde a effectivement observé.
 #[derive(Debug, Default)]
@@ -240,7 +245,28 @@ async fn main() -> Result<()> {
         .context("OpenPipeWireRemote a échoué")?;
 
     // --- Étape 2 : le flux PipeWire --------------------------------------
-    println!("\n[2/3] Flux PipeWire — observation de {FRAMES_TO_OBSERVE} frames au plus");
+    println!(
+        "\n[2/3] Flux PipeWire — observation pendant {} secondes",
+        OBSERVE_WINDOW.as_secs()
+    );
+
+    // Instruction explicite, avec la géométrie réelle de la zone capturée.
+    // Mutter n'a de position de curseur à rapporter que si le curseur est SUR
+    // cette zone. Sans cette consigne, une souris restée sur un autre écran
+    // produit un « 0 sur N » qui ne dit rien de la plateforme.
+    match (stream_info.position(), stream_info.size()) {
+        (Some((x, y)), Some((w, h))) => {
+            println!(
+                "      >>> BOUGE LA SOURIS SUR LA ZONE CAPTURÉE MAINTENANT <<<\n\
+                 \x20     zone : {w}x{h} à la position logique ({x}, {y}).\n\
+                 \x20     Si ce n'est pas l'écran où se trouve ton pointeur, amène-le dessus.\n\
+                 \x20     Pour capturer un autre écran : supprime\n\
+                 \x20     ~/.local/state/tutoclic/probe-restore-token puis relance."
+            );
+        }
+        _ => println!("      >>> BOUGE LA SOURIS SUR LA ZONE CAPTURÉE MAINTENANT <<<"),
+    }
+
     let report = observe_stream(fd, node_id)?;
 
     // --- Étape 3 : le verdict --------------------------------------------
@@ -471,7 +497,11 @@ fn observe_stream(fd: std::os::fd::OwnedFd, node_id: u32) -> Result<Report> {
                         r.last_cursor = Some(pos);
                     }
 
-                    if r.frames >= FRAMES_TO_OBSERVE {
+                    // Sortie anticipée seulement quand la question est répondue
+                    // par l'affirmative. Sinon on laisse la fenêtre s'écouler,
+                    // pour donner le temps d'amener le curseur sur la zone
+                    // capturée.
+                    if r.frames_with_cursor_meta >= CURSOR_FRAMES_ENOUGH {
                         quit_on_done.quit();
                     }
                 }
@@ -526,10 +556,11 @@ fn observe_stream(fd: std::os::fd::OwnedFd, node_id: u32) -> Result<Report> {
         )
         .context("connexion au node du portail")?;
 
-    // Garde-fou de temps : si aucune frame n'arrive, on sort quand même.
+    // Fin de la fenêtre d'observation. Sert aussi de garde-fou si aucune frame
+    // n'arrive du tout.
     let quit_on_timeout = mainloop.clone();
     let timer = mainloop.loop_().add_timer(move |_| quit_on_timeout.quit());
-    let _ = timer.update_timer(Some(TIMEOUT), None);
+    let _ = timer.update_timer(Some(OBSERVE_WINDOW), None);
 
     mainloop.run();
 
@@ -639,10 +670,17 @@ fn print_verdict(r: &Report, metadata_advertised: bool) {
              \x20        3. le helper libinput de §17, avec tout ce qu'il coûte."
         ),
         _ => println!(
-            "      -> ANNONCÉ MAIS NON LIVRÉ. Le portail déclare supporter Metadata, la\n\
-             \x20        métadonnée a bien été demandée, et elle n'arrive pas. C'est une\n\
-             \x20        anomalie du compositeur ou du portail, à remonter en amont avant\n\
-             \x20        de renoncer au repère de clic."
+            "      -> ANNONCÉ MAIS NON LIVRÉ pendant cette fenêtre d'observation.\n\
+             \x20        AVANT de conclure, réponds à une question : le pointeur était-il\n\
+             \x20        réellement SUR la zone capturée pendant les {} secondes ?\n\
+             \x20        Mutter n'a rien à rapporter si le curseur est sur un autre écran,\n\
+             \x20        et la zone capturée n'est pas forcément celle de ton terminal.\n\
+             \x20        - non, ou tu n'en es pas sûr : relance en amenant le pointeur\n\
+             \x20          sur la zone dont la géométrie est affichée plus haut ;\n\
+             \x20        - oui, pointeur bien dessus, et toujours 0 : alors c'est une\n\
+             \x20          anomalie du compositeur ou du portail, à remonter en amont\n\
+             \x20          avant de renoncer au repère de clic.",
+            OBSERVE_WINDOW.as_secs()
         ),
     }
 

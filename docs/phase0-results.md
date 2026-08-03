@@ -14,7 +14,7 @@ franchie.
 | # | Question | État | Réponse |
 |---|---|---|---|
 | 1 | type de tampon PipeWire négociable | **TRANCHÉE** | `MemFd`, lisible par le CPU. **GStreamer reste hors des dépendances.** |
-| 3 | `SPA_META_Cursor` présent | **OUVERTE** | deux causes possibles écartées, une troisième à tester. Voir exécution 4. |
+| 3 | `SPA_META_Cursor` présent | **OUVERTE** | trois causes écartées. Reste à écarter le protocole de test lui-même : voir exécution 5. |
 | 2, 4, 5, 6, 7, 8 | — | ouvertes | pas encore mesurées |
 
 Portes de §15.2 franchies au niveau du portail :
@@ -146,37 +146,63 @@ fermée et a livré 30 frames, trois fois de suite.
 
 ---
 
-## Exécution 4 — à faire, sonde corrigée deux fois
+## Exécution 4 — 2026-08-03, `pc-fixe`, sonde interrogeant AvailableCursorModes
 
-La sonde interroge maintenant `AvailableCursorModes`, la propriété du portail qui
-liste les modes de curseur réellement implémentés, et l'affiche avant même de
-créer la session. Elle demande par ailleurs `SPA_META_Cursor` avec une taille
-**fixe** et non une plage, par symétrie avec `Header` qui, lui, a été honoré.
-
-**Attention : ce correctif n'a pas pu être exécuté.** L'environnement de
-développement a cessé de fournir un portail fonctionnel. Il compile, passe
-clippy en `-D warnings`, et le mécanisme employé est celui documenté par
-PipeWire, mais il n'a jamais tourné.
-
-```bash
-git pull
-rm -f ~/.local/state/tutoclic/probe-restore-token   # pour tester aussi le consentement
-cargo run -p tutoclic-probe
+```
+      modes de curseur ANNONCÉS par le portail : ["Hidden", "Embedded", "Metadata"]
+      types de source annoncés : Monitor | Window | Virtual
+      métadonnées sur la 1re frame : 2 ["Busy", "Header"]
+      paramètres SPA_PARAM_Meta acceptés : OUI
+      frames portant la métadonnée : 0 sur 30
 ```
 
-Bouger la souris pendant l'exécution, pour distinguer « métadonnée présente mais
-figée » de « métadonnée présente et vivante ».
+**`Metadata` EST annoncé par le portail.** La cause « ce bureau ne l'implémente
+pas » est écartée. La taille fixe au lieu de la plage n'a rien changé non plus :
+la cause « paramètre mal formé » est écartée aussi.
+
+Trois causes écartées à ce stade : métadonnée non demandée, mode non supporté,
+taille mal formée.
+
+**Mais le protocole de test était vicié, et c'est un défaut de la sonde.** Le
+moniteur capturé est celui à la position logique (1920, 0), soit l'écran
+secondaire. Le terminal d'où la sonde est lancée est sur l'écran principal.
+Mutter n'a de position de curseur à rapporter que si le curseur se trouve **sur
+la zone capturée**. Et la fenêtre d'observation valait 30 frames, soit environ une
+seconde : la consigne « bouge la souris » était matériellement inapplicable.
+
+Ce « 0 sur 30 » ne dit donc toujours rien de la plateforme.
+
+---
+
+## Exécution 5 — à faire, protocole corrigé
+
+La fenêtre d'observation passe de 30 frames à **15 secondes**, et la sonde
+affiche la géométrie exacte de la zone capturée avec une consigne explicite avant
+de commencer à observer. Elle sort plus tôt dès que 5 frames portent la
+métadonnée, donc une réponse positive est immédiate.
+
+**Non exécuté** : l'environnement de développement ne fournit plus de portail
+fonctionnel. Compile, passe clippy en `-D warnings`, jamais tourné.
+
+```bash
+git pull && cargo run -p tutoclic-probe
+```
+
+Puis, pendant les 15 secondes, **amener le pointeur sur la zone dont la sonde
+affiche la géométrie**, et le bouger dessus. Si cette zone n'est pas l'écran où
+se trouve le terminal, supprimer
+`~/.local/state/tutoclic/probe-restore-token` et relancer pour choisir un autre
+écran au dialogue du portail.
 
 À lire dans la sortie :
 
-- [ ] `modes de curseur ANNONCÉS par le portail` contient-il `Metadata` — c'est la
-      ligne qui tranche entre les deux causes ;
 - [ ] la liste des types de métadonnées contient-elle `Cursor` ;
-- [ ] `frames portant la métadonnée` sur 30 ;
-- [ ] la position change-t-elle quand la souris bouge.
+- [ ] `frames portant la métadonnée` sur le total ;
+- [ ] les positions première et dernière diffèrent-elles.
 
-Le verdict de la sonde distingue désormais les trois cas : mode non annoncé,
-annoncé mais non livré, ou pas correctement demandé.
+C'est la dernière cause instrumentale possible. Si le pointeur était bien sur la
+zone capturée et que `Cursor` n'apparaît toujours pas, alors c'est une anomalie
+en amont, et il faut basculer sur les replis.
 
 ### Si `Cursor` n'apparaît toujours pas
 
