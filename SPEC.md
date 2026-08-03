@@ -478,6 +478,21 @@ un flux serait disproportionné.
 de créer ou de restaurer un screencast, et chaque tentative pendant le verrouillage tend
 à consommer le jeton enregistré. Conséquences normatives :
 
+**Mesuré le 2026-08-03 sur la machine de référence, Ubuntu GNOME Wayland.** Le mécanisme
+fonctionne comme spécifié ici :
+
+- session sans jeton enregistré : le dialogue du portail apparaît, l'utilisateur doit
+  accorder le partage. Deux exécutions, deux dialogues ;
+- session avec jeton enregistré : **aucun dialogue**, la session est restaurée
+  silencieusement ;
+- `PersistMode::ExplicitlyRevoked` renvoie bien un `restore_token` exploitable.
+
+Cela confirme §15.2 point 5 au niveau du portail (rien ne démarre avant consentement) et
+la faisabilité de §15.2 point 4. Le décompte littéral des dix captures relève de la
+Phase 1b : la sonde observe des frames, elle n'écrit pas d'étapes.
+
+Le comportement reste malgré tout traité comme révocable :
+
 - le jeton est traité comme révocable à tout moment, jamais comme acquis ;
 - une tentative de restauration qui échoue déclenche un reconsentement, avec un message
   qui explique pourquoi et ne culpabilise pas l'utilisateur ;
@@ -1718,12 +1733,13 @@ Les affirmations techniques de §0 s'appuient sur ces sources, consultées le 3 
 ## Annexe B — Points à confirmer en Phase 0
 
 Ces points n'ont pas été vérifiés pour ce document et ne doivent pas être traités comme
-acquis :
+acquis. Les mesures sont consignées dans `docs/phase0-results.md`.
 
-1. **Type de tampon négociable** avec `pipewire-rs` sur Mutter des versions cibles :
-   `MemFd` ou `MemPtr` obtenables, ou DMA-BUF imposé. C'est le point qui décide si
-   GStreamer entre ou non dans les dépendances (§3.1). À traiter en premier, avant tout
-   le reste de la Phase 0, parce que c'est celui qui change la liste des dépendances.
+1. ~~**Type de tampon négociable** avec `pipewire-rs` sur Mutter des versions cibles.~~
+   **TRANCHÉ le 2026-08-03 : `MemFd`**, mesuré sur Ubuntu GNOME Wayland, moniteur
+   2560x1440, trois exécutions identiques. Les tampons sont lisibles par le CPU, donc le
+   chemin préféré de §3.1 s'applique et **GStreamer n'entre pas dans les dépendances**.
+   Le repli §3.1 point 2 n'a pas à être activé et la liste de §13.1 tient telle quelle.
 2. Disponibilité de `org.gnome.Shell.Introspect.GetWindows` pour une application non
    sandboxée sur GNOME 46 et 48, puis sous Flatpak. Impact si absent : nul sur les
    fonctions principales, les métadonnées concernées étant désactivées par défaut.

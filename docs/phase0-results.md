@@ -14,8 +14,16 @@ franchie.
 | # | Question | État | Réponse |
 |---|---|---|---|
 | 1 | type de tampon PipeWire négociable | **TRANCHÉE** | `MemFd`, lisible par le CPU. **GStreamer reste hors des dépendances.** |
-| 3 | `SPA_META_Cursor` présent | **ROUVERTE** | la sonde ne demandait pas la métadonnée. Mesure invalide, à refaire. |
+| 3 | `SPA_META_Cursor` présent | **OUVERTE** | deux causes possibles écartées, une troisième à tester. Voir exécution 4. |
 | 2, 4, 5, 6, 7, 8 | — | ouvertes | pas encore mesurées |
+
+Portes de §15.2 franchies au niveau du portail :
+
+| Porte | État | Preuve |
+|---|---|---|
+| pt 5, rien avant consentement | **franchie** | sans jeton enregistré, le dialogue du portail apparaît et doit être accepté. Deux exécutions, deux dialogues. |
+| pt 4, captures sans nouvelle autorisation | **franchie au niveau du portail** | avec jeton, aucun dialogue, session restaurée silencieusement. Le décompte littéral des dix étapes relève de la Phase 1b. |
+| pt 1, 2, 3 | franchies | source sélectionnée, flux reçu, 30 frames décodées |
 
 ---
 
@@ -102,11 +110,48 @@ qui compte reste à faire.
 
 ---
 
-## Exécution 3 — à faire, sonde corrigée
+## Exécution 3 — 2026-08-03, `pc-fixe`, sonde avec demande de métadonnées
 
-La sonde demande maintenant `SPA_META_Header` et `SPA_META_Cursor` avant de lire
-les tampons, et affiche les types de métadonnées réellement livrés plus le
-résultat de `update_params`.
+Trois lancements. Les deux premiers après suppression du jeton, le troisième avec
+le jeton en place.
+
+```
+      métadonnées sur la 1re frame : 2 ["Busy", "Header"]
+      paramètres SPA_PARAM_Meta acceptés : OUI
+      types vus : ["DataType::MemFd"]
+      frames portant la métadonnée : 0 sur 30
+```
+
+**Consentement, confirmé par observation directe de l'utilisateur** : un dialogue
+de partage d'écran est apparu aux deux premiers lancements, sans jeton, et pas au
+troisième, avec jeton. Le mécanisme de §4.2 fonctionne comme spécifié.
+
+**Le mécanisme de demande de métadonnées fonctionne** : `update_params` accepté, et
+`Header`, que la sonde demandait, est bien apparu. `Busy` a été ajouté par le
+serveur sans avoir été demandé.
+
+**`Cursor` a été ignoré en silence.** Deux causes restent possibles, et la
+différence entre les deux décide du produit :
+
+1. le portail n'annonce pas le mode `Metadata`, et la sonde ne l'a jamais vérifié.
+   Elle affichait « accepté par le portail : OUI » sur la seule base d'un
+   `SelectSources` sans erreur, ce qui ne prouve que « pas rejeté » ;
+2. la taille demandée pour `SPA_META_Cursor` était une `Choice::Range` alors que
+   `Header`, honoré, utilisait une taille fixe. C'est la seule variable qui
+   différait entre le paramètre honoré et le paramètre ignoré.
+
+Un indice pousse vers la cause 2 : la spécification du portail précise que demander
+un mode de curseur non annoncé **ferme la session**. Or la session n'a pas été
+fermée et a livré 30 frames, trois fois de suite.
+
+---
+
+## Exécution 4 — à faire, sonde corrigée deux fois
+
+La sonde interroge maintenant `AvailableCursorModes`, la propriété du portail qui
+liste les modes de curseur réellement implémentés, et l'affiche avant même de
+créer la session. Elle demande par ailleurs `SPA_META_Cursor` avec une taille
+**fixe** et non une plage, par symétrie avec `Header` qui, lui, a été honoré.
 
 **Attention : ce correctif n'a pas pu être exécuté.** L'environnement de
 développement a cessé de fournir un portail fonctionnel. Il compile, passe
@@ -124,14 +169,14 @@ figée » de « métadonnée présente et vivante ».
 
 À lire dans la sortie :
 
-- [ ] `paramètres SPA_PARAM_Meta acceptés : OUI` — sinon le correctif est mauvais
-      et rien d'autre ne compte ;
+- [ ] `modes de curseur ANNONCÉS par le portail` contient-il `Metadata` — c'est la
+      ligne qui tranche entre les deux causes ;
 - [ ] la liste des types de métadonnées contient-elle `Cursor` ;
 - [ ] `frames portant la métadonnée` sur 30 ;
-- [ ] la position change-t-elle quand la souris bouge ;
-- [ ] un dialogue de consentement est-il apparu au premier lancement.
+- [ ] la position change-t-elle quand la souris bouge.
 
-Puis relancer une seconde fois : plus aucun dialogue (§15.2 point 4).
+Le verdict de la sonde distingue désormais les trois cas : mode non annoncé,
+annoncé mais non livré, ou pas correctement demandé.
 
 ### Si `Cursor` n'apparaît toujours pas
 
