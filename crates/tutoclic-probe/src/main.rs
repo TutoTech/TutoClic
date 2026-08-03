@@ -144,6 +144,37 @@ async fn main() -> Result<()> {
     let proxy = Screencast::new()
         .await
         .context("le portail ScreenCast est injoignable")?;
+
+    // LE point à interroger avant tout le reste. Le portail ANNONCE les modes de
+    // curseur qu'il implémente. SelectSources, lui, n'echoue pas sur un mode non
+    // supporté : il l'ignore en silence. Demander Metadata sans vérifier cette
+    // propriété, c'est confondre « accepté » avec « pas rejeté ».
+    let available_modes = proxy.available_cursor_modes().await.ok();
+    let metadata_advertised = available_modes
+        .map(|m| m.contains(CursorMode::Metadata))
+        .unwrap_or(false);
+    match available_modes {
+        Some(modes) => {
+            let mut names = Vec::new();
+            if modes.contains(CursorMode::Hidden) {
+                names.push("Hidden");
+            }
+            if modes.contains(CursorMode::Embedded) {
+                names.push("Embedded");
+            }
+            if modes.contains(CursorMode::Metadata) {
+                names.push("Metadata");
+            }
+            println!("      modes de curseur ANNONCÉS par le portail : {names:?}");
+        }
+        None => {
+            println!("      le portail n'expose pas AvailableCursorModes (interface trop ancienne)")
+        }
+    }
+    if let Ok(types) = proxy.available_source_types().await {
+        println!("      types de source annoncés : {types:?}");
+    }
+
     let session = proxy
         .create_session()
         .await
@@ -172,7 +203,10 @@ async fn main() -> Result<()> {
         .response()
         .context("l'utilisateur a refusé le partage, ou le portail a annulé")?;
 
-    println!("      CursorMode::Metadata accepté par le portail : OUI");
+    println!(
+        "      CursorMode::Metadata demandé, SelectSources n'a pas renvoyé d'erreur.\n\
+         \x20     Ça ne prouve rien : seule la ligne « modes annoncés » ci-dessus compte."
+    );
 
     match response.restore_token() {
         Some(token) => {
@@ -210,7 +244,7 @@ async fn main() -> Result<()> {
     let report = observe_stream(fd, node_id)?;
 
     // --- Étape 3 : le verdict --------------------------------------------
-    print_verdict(&report);
+    print_verdict(&report, metadata_advertised);
     Ok(())
 }
 
@@ -255,16 +289,21 @@ fn push_meta_params(stream: &pw::stream::StreamRef) -> Result<()> {
                 spa::sys::SPA_PARAM_META_type,
                 spa::pod::Value::Id(spa::utils::Id(spa::sys::SPA_META_Cursor)),
             ),
+            // Taille FIXE, et non une plage.
+            //
+            // Différentiel observé sur pc-fixe : dans la même liste de
+            // paramètres, Header demandé avec une taille fixe a été honoré,
+            // tandis que Cursor demandé avec une Choice::Range a été ignoré en
+            // silence. Le serveur a renvoyé ["Busy", "Header"] sans Cursor et
+            // sans erreur. La seule variable qui différait entre les deux
+            // paramètres était Int contre Choice.
+            //
+            // On demande donc une taille fixe assez grande pour un curseur de
+            // 256 par 256, ce qui couvre un curseur à l'échelle 200 %. Un
+            // tampon plus grand que nécessaire ne gêne pas le serveur.
             spa::pod::Property::new(
                 spa::sys::SPA_PARAM_META_size,
-                spa::pod::Value::Choice(spa::pod::ChoiceValue::Int(spa::utils::Choice(
-                    spa::utils::ChoiceFlags::empty(),
-                    spa::utils::ChoiceEnum::Range {
-                        default: cursor_meta_size(64, 64),
-                        min: cursor_meta_size(1, 1),
-                        max: cursor_meta_size(256, 256),
-                    },
-                ))),
+                spa::pod::Value::Int(cursor_meta_size(256, 256)),
             ),
         ],
     };
@@ -508,7 +547,7 @@ fn observe_stream(fd: std::os::fd::OwnedFd, node_id: u32) -> Result<Report> {
     })
 }
 
-fn print_verdict(r: &Report) {
+fn print_verdict(r: &Report, metadata_advertised: bool) {
     println!("\n[3/3] Verdict");
     println!("      frames observées : {}", r.frames);
 
@@ -588,11 +627,22 @@ fn print_verdict(r: &Report) {
             "      -> INDÉTERMINÉ. La sonde n'a pas réussi à demander SPA_META_Cursor, donc\n\
              \x20        son absence ne dit rien de la plateforme. Corriger la sonde d'abord."
         ),
+        _ if !metadata_advertised => println!(
+            "      -> LE PORTAIL N'ANNONCE PAS LE MODE Metadata. Cause identifiée, et ce\n\
+             \x20        n'est pas un bug : ce bureau n'implémente simplement pas ce mode.\n\
+             \x20        Demander SPA_META_Cursor ne pouvait rien donner.\n\
+             \x20        §0.3 de SPEC.md perd son fondement. Replis, du moins coûteux au plus :\n\
+             \x20        1. cursor_mode = Embedded, le curseur est composité dans l'image ;\n\
+             \x20           l'information reste visible pour le lecteur du tutoriel ;\n\
+             \x20        2. placer le repère au centre de la boîte de changement, que le\n\
+             \x20           moteur de §4.3.3 calcule déjà pour déclencher la capture ;\n\
+             \x20        3. le helper libinput de §17, avec tout ce qu'il coûte."
+        ),
         _ => println!(
-            "      -> AUCUNE MÉTADONNÉE DE CURSEUR alors qu'elle a été demandée et que le\n\
-             \x20        portail avait accepté cursor_mode = metadata. C'est un vrai refus de\n\
-             \x20        la plateforme : le mode automatique perd le repère de clic.\n\
-             \x20        Renégocier le périmètre avant d'aller plus loin (SPEC.md §16)."
+            "      -> ANNONCÉ MAIS NON LIVRÉ. Le portail déclare supporter Metadata, la\n\
+             \x20        métadonnée a bien été demandée, et elle n'arrive pas. C'est une\n\
+             \x20        anomalie du compositeur ou du portail, à remonter en amont avant\n\
+             \x20        de renoncer au repère de clic."
         ),
     }
 
