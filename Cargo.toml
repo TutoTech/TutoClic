@@ -5,7 +5,12 @@ members = ["crates/tutoclic-coords", "crates/tutoclic-probe"]
 [workspace.package]
 version = "0.0.1"
 edition = "2021"
-rust-version = "1.80"
+# MSRV mesuré, pas souhaité. Le plancher n'est pas fixé par le code de TutoClic
+# mais par son arbre de dépendances : ashpd -> zbus -> url -> idna -> icu_*
+# exige rustc 1.86, et proptest tire getrandom qui exige aussi plus que 1.80.
+# Le code de tutoclic-coords compile, lui, dès 1.80. Vérifié par le job MSRV
+# de la CI, qui construit ET teste le workspace à cette version exacte.
+rust-version = "1.86"
 license = "GPL-3.0-or-later"
 repository = "https://github.com/TutoTech/TutoClic"
 authors = ["TutoTech"]

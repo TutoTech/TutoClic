@@ -32,6 +32,26 @@ jobs:
         env:
           PROPTEST_CASES: "20000"
 
+  # Un job sur `stable` ne vérifie pas l'engagement rust-version : il laisserait
+  # passer l'usage d'une API stabilisée après le MSRV déclaré. Ce job construit
+  # ET teste à la version exacte annoncée dans Cargo.toml.
+  msrv:
+    name: MSRV 1.86
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: dépendances système
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential pkg-config libpipewire-0.3-dev libclang-dev
+      - uses: dtolnay/rust-toolchain@1.86
+      - uses: Swatinem/rust-cache@v2
+      - name: construction du workspace au MSRV
+        run: cargo build --workspace --locked
+      - name: tests au MSRV
+        run: cargo test --workspace --locked
+
   probe:
     name: probe (avec PipeWire)
     runs-on: ubuntu-24.04

@@ -269,12 +269,20 @@ Sans ça, le `[Réessayer]` des exemples ci-dessus ne peut pas être décidé pa
 
 | Couche | Choix | Version minimale |
 |---|---|---|
-| Langage | Rust stable, édition 2021 | 1.80 |
+| Langage | Rust stable, édition 2021 | 1.86 (mesuré, voir note) |
 | Interface | GTK 4 via `gtk4-rs` | GTK 4.14 |
 | Widgets et style | libadwaita via `libadwaita-rs` | 1.5 |
 | Description d'UI | Blueprint (`.blp`) compilé par `blueprint-compiler`, ou `.ui` XML | — |
 | Boucle principale | GLib main loop, `async` via `glib::spawn_future_local` | — |
 | Build | Meson pour l'intégration GNOME, Cargo pour Rust | Meson 1.0 |
+
+**Note sur le MSRV.** La version 1.86 est mesurée, pas souhaitée. Le plancher est
+fixé par l'arbre de dépendances et non par le code de TutoClic : `ashpd` tire
+`zbus`, puis `url`, `idna` et la famille `icu_*`, qui exige rustc 1.86. Le code de
+`tutoclic-coords` compile dès 1.80. Un job de CI construit et teste le workspace
+à la version exacte annoncée ici, parce qu'un job sur `stable` laisserait passer
+l'usage d'une API stabilisée plus tard et rendrait cette ligne fausse sans que
+personne ne le voie.
 
 Le patron d'architecture est **composants avec état explicite** : `relm4` est autorisé
 mais non imposé. La décision finale est prise à la fin de la Phase 0 sur la base du PoC,
