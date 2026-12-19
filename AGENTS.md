@@ -1,6 +1,6 @@
 # AGENTS.md — Contrat de développement de `TutoClic`
 
-> **Source unique de vérité** pour tous les agents IA (`Lead-Architect`, `Builder`, `Reviewer-Merger`) et les humains intervenant sur `TutoTech/TutoClic`.
+> **Source unique de vérité** pour tous les agents IA (`Architecte`, `Codeur`, `Relecteur`) et les humains intervenant sur `TutoTech/TutoClic`.
 >
 > **Règles d'or :**
 > 1. **Toujours en français** : commits, descriptions de PR, commentaires de revue et documentation.
@@ -61,9 +61,9 @@
   * Worktree isolé, branche `feat/<ticket-id>-<slug>` ou `fix/<ticket-id>-<slug>`, jamais de push direct sur `main`, jamais de `git push --force` (`--force-with-lease` uniquement après rebase).
   * Commits *Conventional Commits* en français ; PR `< 400` lignes de diff hors `Cargo.lock` ; inclure `Closes <TICKET-ID>`.
 * **Rôles Multica :**
-  * **`Lead-Architect` (Spec) :** lit `AGENTS.md` + `SPEC.md`, vérifie le respect du MSRV `1.86` et l'isolation de `tutoclic-coords`, rédige la spec sans modifier de code.
-  * **`Builder` (Build) :** code en worktree isolé, exécute toute la Section 3 en local (max 5 essais sinon `Blocked`), ouvre la PR. Ne fusionne jamais.
-  * **`Reviewer-Merger` (Code Review & Merge auto) :** aucun commit de code, vérifie CI verte + diff des tests + absence de `#[allow(...)]` abusifs, publie `[Review #N/3]`. Si `≥ 1 [Blocker]` et `N < 3` → `Build` ; si `N >= 3` → `Blocked` ; si `0 [Blocker]` et CI verte → `gh pr merge --squash --delete-branch` (webhook GitHub → `Done`).
+  * **`Architecte` (Spec) :** lit `AGENTS.md` + `SPEC.md`, vérifie le respect du MSRV `1.86` et l'isolation de `tutoclic-coords`, rédige la spec sans modifier de code.
+  * **`Codeur` (Build) :** code en worktree isolé, exécute toute la Section 3 en local (max 5 essais sinon `Blocked`), ouvre la PR. Ne fusionne jamais.
+  * **`Relecteur` (Code Review & Merge auto) :** aucun commit de code, vérifie CI verte + diff des tests + absence de `#[allow(...)]` abusifs, publie `[Review #N/3]`. Si `≥ 1 [Blocker]` et `N < 3` → `Build` ; si `N >= 3` → `Blocked` ; si `0 [Blocker]` et CI verte → `gh pr merge --squash --delete-branch` (webhook GitHub → `Done`).
 
 ---
 
