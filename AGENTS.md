@@ -60,6 +60,7 @@
 * **Git & PR :**
   * Worktree isolé, branche `feat/<ticket-id>-<slug>` ou `fix/<ticket-id>-<slug>`, jamais de push direct sur `main`, jamais de `git push --force` (`--force-with-lease` uniquement après rebase).
   * Commits *Conventional Commits* en français ; PR `< 400` lignes de diff hors `Cargo.lock` ; inclure `Closes <TICKET-ID>`.
+* **Issues GitHub :** un agent qui crée une issue (`gh issue create`, API) suit le formulaire de son type dans `.github/ISSUE_TEMPLATE/` (`bug.yml`, `evolution.yml` ou `entretien.yml`) : mêmes étiquettes (`labels`), et chaque rubrique obligatoire sous un titre `### <label exact>`. Pour une liste, recopier une des options telle quelle. Une rubrique dont l'information manque reste vide : l'import Multica marque alors le ticket `a-completer`.
 * **Rôles Multica :**
   * **`Architecte` (Spec) :** lit `AGENTS.md` + `SPEC.md`, vérifie le respect du MSRV `1.86` et l'isolation de `tutoclic-coords`, rédige la spec sans modifier de code.
   * **`Codeur` (Build) :** code en worktree isolé, exécute toute la Section 3 en local (max 5 essais sinon `Blocked`), ouvre la PR. Ne fusionne jamais.
