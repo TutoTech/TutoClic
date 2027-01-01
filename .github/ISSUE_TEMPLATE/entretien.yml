@@ -1,0 +1,84 @@
+name: "Entretien"
+description: "Mise à jour, nettoyage, tests, documentation ou performance, sans nouvelle fonction"
+labels: ["dette-tech"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Une issue = un seul sujet.** Cherche d'abord si elle existe déjà, même fermée.
+        Titre : la zone, puis le résultat constaté ou voulu. Exemple : `Capture : le repère est décalé avec une échelle de 150 %`
+        **N'écris jamais** un mot de passe, une clé, ni le nom ou les données d'une vraie personne.
+        **Cette issue est publique.** Une faille de sécurité ne se décrit pas ici : préviens le propriétaire en privé.
+  - type: textarea
+    id: contexte
+    attributes:
+      label: "Contexte"
+      description: "Ce qui pose problème aujourd'hui, avec une mesure ou un lien."
+    validations: { required: true }
+  - type: textarea
+    id: attendu
+    attributes:
+      label: "Résultat attendu"
+      description: "L'état voulu une fois le travail terminé."
+    validations: { required: true }
+  - type: textarea
+    id: risque
+    attributes:
+      label: "Risque si on ne fait rien"
+      description: "Panne, faille, coût, temps perdu. Indique une date limite s'il y en a une."
+  - type: dropdown
+    id: priorite
+    attributes:
+      label: "Priorité"
+      options:
+        - "Haute : à faire avant le reste"
+        - "Moyenne : utile, sans urgence"
+        - "Basse : un jour"
+    validations: { required: true }
+  - type: dropdown
+    id: zone
+    attributes:
+      label: "Zone"
+      options:
+        - "Capture d'écran"
+        - "Éditeur d'étapes"
+        - "Annotations"
+        - "Exports"
+        - "Installation et paquets"
+        - "Autre"
+    validations: { required: true }
+  - type: dropdown
+    id: complexite
+    attributes:
+      label: "Complexité"
+      description: "Une estimation suffit."
+      options:
+        - "Je ne sais pas"
+        - "Simple : une demi-journée au plus"
+        - "Moyenne : environ un jour"
+        - "Élevée : à découper en plusieurs issues"
+  - type: checkboxes
+    id: sensible
+    attributes:
+      label: "Zones sensibles"
+      description: "Coche ce qui est touché : la relecture sera renforcée."
+      options:
+        - label: "Connexion, droits d'accès ou données personnelles"
+        - label: "Base de données ou cloisonnement entre clients"
+        - label: "Paiement, prix ou facturation"
+        - label: "Déploiement ou contrôles automatiques"
+  - type: textarea
+    id: hors
+    attributes:
+      label: "Hors périmètre"
+      description: "Ce que l'on ne fait pas ici, et les issues liées (#123)."
+  - type: textarea
+    id: criteres
+    attributes:
+      label: "Critères d'acceptation"
+      description: "Chaque ligne se vérifie par oui ou non, avec un seul cas par ligne. Pense aux cas d'erreur."
+      placeholder: |
+        - [ ] Rien ne change pour l'utilisateur
+        - [ ] `cargo test --workspace` couvre ce cas et réussit
+        - [ ] Retour arrière prévu
+    validations: { required: true }

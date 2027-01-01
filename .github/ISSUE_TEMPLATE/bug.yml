@@ -1,0 +1,107 @@
+name: "Bug"
+description: "Quelque chose ne marche pas comme prévu"
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Une issue = un seul sujet.** Cherche d'abord si elle existe déjà, même fermée.
+        Titre : la zone, puis le résultat constaté ou voulu. Exemple : `Capture : le repère est décalé avec une échelle de 150 %`
+        **N'écris jamais** un mot de passe, une clé, ni le nom ou les données d'une vraie personne.
+        **Cette issue est publique.** Une faille de sécurité ne se décrit pas ici : préviens le propriétaire en privé.
+  - type: textarea
+    id: contexte
+    attributes:
+      label: "Contexte"
+      description: "Où cela arrive, et la conséquence pour l'utilisateur : qui est gêné, à quelle fréquence, y a-t-il un contournement ?"
+    validations: { required: true }
+  - type: textarea
+    id: actuel
+    attributes:
+      label: "Comportement actuel"
+      description: "Les faits observés, avec le message exact. Pas d'hypothèse ici."
+    validations: { required: true }
+  - type: textarea
+    id: attendu
+    attributes:
+      label: "Comportement attendu"
+      description: "Ce qui devrait se passer."
+    validations: { required: true }
+  - type: textarea
+    id: preuve
+    attributes:
+      label: "Preuve / reproduction"
+      description: "Les étapes depuis le début. Si le défaut n'est pas reproductible, dis-le et donne la preuve. Masque les données personnelles des captures."
+      placeholder: |
+        1. Ouvrir…
+        2. Cliquer sur…
+        3. On observe…
+    validations: { required: true }
+  - type: textarea
+    id: environnement
+    attributes:
+      label: "Environnement"
+      description: "Version de TutoClic, version d'Ubuntu et de GNOME, Wayland ou X11, nombre d'écrans et échelle d'affichage."
+    validations: { required: true }
+  - type: dropdown
+    id: gravite
+    attributes:
+      label: "Gravité"
+      options:
+        - "Critique : service arrêté, données perdues ou exposées"
+        - "Haute : fonction importante cassée, sans contournement"
+        - "Moyenne : gêne réelle, avec un contournement"
+        - "Basse : défaut mineur ou cosmétique"
+    validations: { required: true }
+  - type: dropdown
+    id: zone
+    attributes:
+      label: "Zone"
+      options:
+        - "Capture d'écran"
+        - "Éditeur d'étapes"
+        - "Annotations"
+        - "Exports"
+        - "Installation et paquets"
+        - "Autre"
+    validations: { required: true }
+  - type: dropdown
+    id: complexite
+    attributes:
+      label: "Complexité"
+      description: "Une estimation suffit."
+      options:
+        - "Je ne sais pas"
+        - "Simple : une demi-journée au plus"
+        - "Moyenne : environ un jour"
+        - "Élevée : à découper en plusieurs issues"
+  - type: textarea
+    id: piste
+    attributes:
+      label: "Piste de correction"
+      description: "Facultatif. Cause prouvée, probable ou inconnue ? Cite le fichier et la ligne."
+  - type: checkboxes
+    id: sensible
+    attributes:
+      label: "Zones sensibles"
+      description: "Coche ce qui est touché : la relecture sera renforcée."
+      options:
+        - label: "Connexion, droits d'accès ou données personnelles"
+        - label: "Base de données ou cloisonnement entre clients"
+        - label: "Paiement, prix ou facturation"
+        - label: "Déploiement ou contrôles automatiques"
+  - type: textarea
+    id: hors
+    attributes:
+      label: "Hors périmètre"
+      description: "Ce que l'on ne fait pas ici, et les issues liées (#123)."
+  - type: textarea
+    id: criteres
+    attributes:
+      label: "Critères d'acceptation"
+      description: "Chaque ligne se vérifie par oui ou non, avec un seul cas par ligne. Pense aux cas d'erreur."
+      placeholder: |
+        - [ ] Avec les étapes ci-dessus, on obtient…
+        - [ ] Cas limite : …
+        - [ ] `cargo test --workspace` couvre ce cas et réussit
+    validations: { required: true }
